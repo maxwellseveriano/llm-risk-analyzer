@@ -1,100 +1,69 @@
-from __future__ import annotations
-
 from abc import ABC, abstractmethod
-from typing import Any, Dict, Optional
-
-try:
-    import ollama
-except ImportError:  # pragma: no cover
-    ollama = None
-
-try:
-    import openai
-except ImportError:  # pragma: no cover
-    openai = None
-
+from typing import Dict
+import ollama
+from openai import OpenAI
 
 class BaseLLMClient(ABC):
     @abstractmethod
     def predict(self, prompt: str, system_prompt: str = None) -> str:
-        """Gera uma resposta de linguagem natural a partir de um prompt."""
-        raise NotImplementedError
-
+        """Contrato abstrato para envio de prompts para qualquer LLM."""
+        pass
 
 class OllamaClient(BaseLLMClient):
-    def __init__(self, config: Optional[Dict[str, Any]] = None):
-        self.config = config or {}
-
+    def __init__(self, llm_config: Dict):
+        # Mapeia as configurações vindas do YAML
+        self.model_name = llm_config.get("model_name", "llama3")
+        self.temperature = llm_config.get("temperature", 0.1)
+        
     def predict(self, prompt: str, system_prompt: str = None) -> str:
-        if ollama is None:
-            raise ImportError("A biblioteca 'ollama' não está instalada.")
-
-        model = self.config.get("model", "llama2")
+        """Implementação usando a API oficial e moderna do Ollama Python SDK."""
+        options = {"temperature": self.temperature}
         messages = []
-
+        
         if system_prompt:
             messages.append({"role": "system", "content": system_prompt})
-
         messages.append({"role": "user", "content": prompt})
-
-        client = ollama.Ollama()
-        response = client.chat(model=model, messages=messages)
-
-        if hasattr(response, "text"):
-            return response.text.strip()
-
-        if isinstance(response, dict):
-            return response.get("text", "").strip()
-
-        return str(response).strip()
-
+        
+        # Chamada direta ao módulo de acordo com a documentação atualizada
+        resposta = ollama.chat(
+            model=self.model_name, 
+            messages=messages, 
+            options=options
+        )
+        return resposta["message"]["content"]
 
 class ApiClient(BaseLLMClient):
-    def __init__(self, config: Optional[Dict[str, Any]] = None):
-        self.config = config or {}
-
+    def __init__(self, llm_config: Dict):
+        self.model_name = llm_config.get("model_name", "gpt-4o-mini")
+        self.temperature = llm_config.get("temperature", 0.1)
+        api_key = llm_config.get("api_key", "")
+        # Inicializa o cliente oficial da OpenAI
+        self.client = OpenAI(api_key=api_key)
+        
     def predict(self, prompt: str, system_prompt: str = None) -> str:
-        if openai is None:
-            raise ImportError("A biblioteca 'openai' não está instalada.")
-
-        if api_key := self.config.get("api_key"):
-            openai.api_key = api_key
-
-        model = self.config.get("model", "gpt-3.5-turbo")
+        """Implementação padrão para chamadas de API comercial da OpenAI."""
         messages = []
-
         if system_prompt:
             messages.append({"role": "system", "content": system_prompt})
-
         messages.append({"role": "user", "content": prompt})
-
-        response = openai.ChatCompletion.create(
-            model=model,
+        
+        completion = self.client.chat.completions.create(
+            model=self.model_name,
             messages=messages,
-            temperature=self.config.get("temperature", 0.0),
+            temperature=self.temperature
         )
-
-        choice = response["choices"][0]
-        message = choice.get("message", {})
-        return message.get("content", "").strip()
-
+        return completion.choices[0].message.content
 
 class LLMFactory:
     @staticmethod
-    def get_client(config: Dict[str, Any]) -> BaseLLMClient:
-        provider = (config or {}).get("active_provider")
-
-        if not provider:
-            raise ValueError("A configuração deve conter 'active_provider'.")
-
-        provider_value = provider.strip().lower()
-
-        if provider_value == "ollama":
-            return OllamaClient(config.get("ollama", {}))
-
-        if provider_value in {"openai", "api"}:
-            return ApiClient(config.get("openai", {}))
-
-        raise ValueError(
-            f"Provedor desconhecido '{provider}'. Escolha 'ollama' ou 'openai'."
-        )
+    def get_client(config: Dict) -> BaseLLMClient:
+        """Fábrica estática que decide qual provedor instanciar baseado no config.yml."""
+        llm_config = config.get("llm", {})
+        provider = llm_config.get("active_provider", "ollama").lower()
+        
+        if provider == "ollama":
+            return OllamaClient(llm_config.get("ollama", {}))
+        elif provider == "api":
+            return ApiClient(llm_config.get("api", {}))
+        else:
+            raise ValueError(f"Provedor de LLM desconhecido configurado: {provider}")

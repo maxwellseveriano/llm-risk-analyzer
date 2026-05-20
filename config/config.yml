@@ -1,10 +1,27 @@
-# Configuration file for the financial risk analysis project
-# Maps the active LLM provider, model, API keys, and paths
+system:
+  environment: "development"
+  output_dir: "saidas/"
+  log_path: "logs/pipeline.log"
 
-llm_provider: "api"  # Options: api, ollama
-model: "gpt-4o"       # Example: gpt-4o, llama3
-api_key: "your-api-key-here"  # Replace with your actual API key
+llm:
+  active_provider: "ollama" # É esta chave que controla o fluxo! Opções: 'ollama' ou 'api'
+  
+  ollama:
+    model_name: "llama3"
+    base_url: "http://localhost:11434"
+    temperature: 0.1
+    
+  api:
+    model_name: "gpt-4o-mini"
+    api_key: "SUA_CHAVE_AQUI"
+    temperature: 0.1
 
-paths:
-  logs: "logs/"
-  reports: "relatorios/"
+data:
+  reports_dir: "relatorios"
+  target_keywords:
+    - "EBITDA"
+    - "lucro líquido"
+    - "endividamento"
+    - "passivo circulante"
+    - "alavancagem"
+    - "recuperação judicial"

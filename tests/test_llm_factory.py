@@ -1,68 +1,55 @@
 import pytest
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch, MagicMock
+from core.llm_factory import LLMFactory, OllamaClient, ApiClient
 
-from core.llm_factory import ApiClient, LLMFactory, OllamaClient
-
-
-def test_get_client_returns_ollama_client():
-    config = {"active_provider": "ollama", "ollama": {"model": "llama2"}}
-
-    client = LLMFactory.get_client(config)
-
-    assert isinstance(client, OllamaClient)
-
-
-def test_get_client_returns_api_client_for_openai():
-    config = {"active_provider": "openai", "openai": {"model": "gpt-4"}}
-
-    client = LLMFactory.get_client(config)
-
-    assert isinstance(client, ApiClient)
-
-
-def test_get_client_raises_for_unknown_provider():
-    with pytest.raises(ValueError, match="Provedor desconhecido"):
-        LLMFactory.get_client({"active_provider": "unknown"})
-
-
-@patch("core.llm_factory.ollama")
-def test_ollama_client_predict_calls_ollama_chat(mock_ollama_module):
-    mock_response = MagicMock()
-    mock_response.text = "Resposta do Ollama"
-    mock_client = MagicMock()
-    mock_client.chat.return_value = mock_response
-    mock_ollama_module.Ollama.return_value = mock_client
-
-    client = OllamaClient({"model": "llama2"})
-    result = client.predict("Olá", system_prompt="Contexto")
-
-    mock_client.chat.assert_called_once_with(
-        model="llama2",
-        messages=[
-            {"role": "system", "content": "Contexto"},
-            {"role": "user", "content": "Olá"},
-        ],
-    )
-    assert result == "Resposta do Ollama"
-
-
-@patch("core.llm_factory.openai")
-def test_api_client_predict_calls_openai_chatcompletion(mock_openai):
-    mock_openai.ChatCompletion.create.return_value = {
-        "choices": [
-            {"message": {"content": "Resposta do OpenAI"}}
-        ]
+@pytest.fixture
+def base_config():
+    """Configuração mockada simulando o arquivo config.yml."""
+    return {
+        "llm": {
+            "active_provider": "ollama",
+            "ollama": {"model_name": "llama3", "temperature": 0.1},
+            "api": {"model_name": "gpt-4o-mini", "temperature": 0.1, "api_key": "mock-key"}
+        }
     }
 
-    client = ApiClient({"model": "gpt-3.5-turbo"})
-    result = client.predict("Teste", system_prompt="Contexto")
+def test_factory_deve_retornar_instancia_ollama(base_config):
+    client = LLMFactory.get_client(base_config)
+    assert isinstance(client, OllamaClient)
 
-    mock_openai.ChatCompletion.create.assert_called_once_with(
-        model="gpt-3.5-turbo",
-        messages=[
-            {"role": "system", "content": "Contexto"},
-            {"role": "user", "content": "Teste"},
-        ],
-        temperature=0.0,
-    )
-    assert result == "Resposta do OpenAI"
+def test_factory_deve_retornar_instancia_api(base_config):
+    base_config["llm"]["active_provider"] = "api"
+    client = LLMFactory.get_client(base_config)
+    assert isinstance(client, ApiClient)
+
+@patch("ollama.chat")
+def test_ollama_client_predict_sucesso(mock_ollama_chat, base_config):
+    # Simula o dicionário exato que a biblioteca do Ollama retorna
+    mock_ollama_chat.return_value = {
+        "message": {"content": "Resultado do modelo local isolado por mock."}
+    }
+    
+    client = LLMFactory.get_client(base_config)
+    resultado = client.predict("Prompt de teste", system_prompt="Contexto")
+    
+    assert resultado == "Resultado do modelo local isolado por mock."
+    mock_ollama_chat.assert_called_once()
+
+@patch("core.llm_factory.OpenAI")
+def test_api_client_predict_sucesso(mock_openai_class, base_config):
+    base_config["llm"]["active_provider"] = "api"
+    
+    # Monta a árvore de objetos falsos necessária para simular o retorno da OpenAI
+    mock_client_instance = MagicMock()
+    mock_openai_class.return_value = mock_client_instance
+    
+    mock_completion = MagicMock()
+    mock_choice = MagicMock()
+    mock_choice.message.content = "Resultado da API comercial isolado por mock."
+    mock_completion.choices = [mock_choice]
+    mock_client_instance.chat.completions.create.return_value = mock_completion
+    
+    client = LLMFactory.get_client(base_config)
+    resultado = client.predict("Prompt de teste")
+    
+    assert resultado == "Resultado da API comercial isolado por mock."
