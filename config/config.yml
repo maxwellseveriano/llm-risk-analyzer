@@ -1,0 +1,10 @@
+# Configuration file for the financial risk analysis project
+# Maps the active LLM provider, model, API keys, and paths
+
+llm_provider: "api"  # Options: api, ollama
+model: "gpt-4o"       # Example: gpt-4o, llama3
+api_key: "your-api-key-here"  # Replace with your actual API key
+
+paths:
+  logs: "logs/"
+  reports: "relatorios/"
