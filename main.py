@@ -38,31 +38,30 @@ def main():
     # ==========================================
     # MÓDULO 3: Agente 1 (Analista)
     # ==========================================
-    print("[3/4] Agente 1: Iniciando análise de risco técnica...")
+    print("[3/4] Agente 1: Lendo página por página (Filtro Semântico AI)...")
     analista = RiskAnalyzerAgent(llm_client)
     analises_individuais = []
     
-    # Criamos a barra de progresso para o Agente 1
     barra_agente_1 = tqdm(dados_brutos, unit="doc", bar_format="{l_bar}{bar}| {n_fmt}/{total_fmt} [{elapsed}<{remaining}, {rate_fmt}]")
     
     for item in barra_agente_1:
         empresa = item["empresa"].upper()
         doc = item["documento"]
+        total_pags = len(item["paginas"])
         
-        # Atualiza o texto dinâmico ao lado da barra para mostrar o que está lendo
-        barra_agente_1.set_description(f"Lendo: {empresa[:10]} ({doc[:15]})")
+        barra_agente_1.set_description(f"Lendo: {empresa[:10]} ({total_pags} págs)")
         
-        # Chama a IA diretamente usando o método analyze (documento por documento)
-        analise = analista.analyze(
+        # Chama a nova função passando as páginas
+        analise_completa_do_pdf = analista.process_document(
             company_name=item["empresa"],
             document_name=item["documento"],
-            extracted_text=item["texto_extraido_filtrado"]
+            pages=item["paginas"] # Passando a lista de páginas extraídas
         )
         
         analises_individuais.append({
             "empresa": item["empresa"],
             "documento": item["documento"],
-            "analise_risco": analise
+            "analise_risco": analise_completa_do_pdf
         })
 
     # ==========================================
