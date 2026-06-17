@@ -2,36 +2,40 @@ import pytest
 from unittest.mock import MagicMock
 from agents.risk_analyzer import RiskAnalyzerAgent
 
-def test_analyze_com_texto_vazio():
+def test_process_document_com_sucesso():
+    # Arrange: Criamos um mock da LLM que responde diferente para cada página
     mock_llm = MagicMock()
-    agente = RiskAnalyzerAgent(mock_llm)
-    
-    resultado = agente.analyze("Americanas", "relatorio.pdf", "")
-    
-    assert "Nenhum texto relevante" in resultado
-    # Garante que não gastou token (ou tempo do Ollama) atoa se o texto for vazio
-    mock_llm.predict.assert_not_called()
-
-def test_process_all_com_sucesso():
-    # Cria um LLM Falso que sempre responde a mesma coisa
-    mock_llm = MagicMock()
-    mock_llm.predict.return_value = "- Risco de liquidez alto.\n- EBITDA negativo."
-    
-    agente = RiskAnalyzerAgent(mock_llm)
-    
-    dados_ingestao = [
-        {
-            "empresa": "Americanas",
-            "documento": "release_3q22.txt",
-            "texto_extraido_filtrado": "A dívida subiu."
-        }
+    mock_llm.predict.side_effect = [
+        "- Lucro líquido aumentou e dívida reduziu.", # Resposta Pág 1
+        "VAZIO"                                       # Resposta Pág 2 (Fuga)
     ]
     
-    resultados = agente.process_all(dados_ingestao)
+    agente = RiskAnalyzerAgent(mock_llm)
     
-    assert len(resultados) == 1
-    assert resultados[0]["empresa"] == "Americanas"
-    assert "Risco de liquidez" in resultados[0]["analise_risco"]
+    # Simulamos o envio de 2 páginas
+    paginas = [
+        {"numero_pagina": 1, "texto": "A empresa lucrou muito neste trimestre."},
+        {"numero_pagina": 2, "texto": "Foto da diretoria sorrindo na fábrica."}
+    ]
+
+    # Act
+    resultado = agente.process_document("WEG", "2025_1T.pdf", paginas)
+
+    # Assert
+    assert "--- Pág 1 ---" in resultado
+    assert "- Lucro líquido aumentou" in resultado
+    assert "Pág 2" not in resultado # A página 2 deve ter sido ignorada (VAZIO)
+
+def test_process_document_com_texto_vazio():
+    # Arrange: LLM decide que todas as páginas são inúteis
+    mock_llm = MagicMock()
+    mock_llm.predict.return_value = "VAZIO" 
+    agente = RiskAnalyzerAgent(mock_llm)
     
-    # Verifica se o LLM foi chamado 1 vez com o prompt correto
-    mock_llm.predict.assert_called_once()
+    paginas = [{"numero_pagina": 1, "texto": "Apenas capa do relatório."}]
+
+    # Act
+    resultado = agente.process_document("WEG", "2025_1T.pdf", paginas)
+
+    # Assert: O código deve retornar a mensagem de segurança padrão
+    assert "Nenhum dado financeiro ou de risco relevante" in resultado

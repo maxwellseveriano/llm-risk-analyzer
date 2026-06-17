@@ -1,43 +1,67 @@
 import pytest
 from pathlib import Path
+from unittest.mock import patch, MagicMock
 from core.ingestion import DataIngestion
 
 @pytest.fixture
-def mock_config(tmp_path):
-    """Gera uma configuração apontando para um diretório temporário real."""
+def config_mock():
     return {
         "data": {
-            "reports_dir": str(tmp_path / "relatorios"),
-            "target_keywords": ["EBITDA", "lucro líquido", "recuperação judicial"]
+            "reports_dir": "tests/fake_dir"
         }
     }
 
-def test_filtrar_paragrafos_importantes(mock_config):
-    ingestao = DataIngestion(mock_config)
-    texto_teste = "O nosso EBITDA cresceu de forma sustentável.\nEsta linha fala sobre futebol.\nA empresa entrou em recuperação judicial ontem."
-    
-    resultado = ingestao.filtrar_paragrafos_importantes(texto_teste)
-    
-    assert "EBITDA" in resultado
-    assert "recuperação judicial" in resultado
-    assert "futebol" not in resultado
+@patch("core.ingestion.pypdf.PdfReader")
+def test_extrair_todas_paginas(mock_pdf_reader, config_mock):
+    # Arrange: Criamos um PDF falso com 1 página boa e 1 página em branco
+    ingestao = DataIngestion(config_mock)
 
-def test_process_reports_com_diretorio_real(mock_config):
-    # Configura as pastas simuladas dentro do diretório temporário do sistema
-    base_dir = Path(mock_config["data"]["reports_dir"])
-    empresa_dir = base_dir / "americanas"
-    empresa_dir.mkdir(parents=True, exist_ok=True)
-    
-    # Cria um arquivo de texto fingindo ser um relatório financeiro
-    relatorio_file = empresa_dir / "release.txt"
-    relatorio_file.write_text("Destaques: O lucro líquido caiu 50%.", encoding="utf-8")
-    
-    # Instancia a classe e processa
-    ingestao = DataIngestion(mock_config)
-    dados = ingestao.process_reports()
-    
-    # Validações
-    assert len(dados) == 1
-    assert dados[0]["empresa"] == "americanas"
-    assert dados[0]["documento"] == "release.txt"
-    assert "lucro líquido" in dados[0]["texto_extraido_filtrado"]
+    mock_page_1 = MagicMock()
+    mock_page_1.extract_text.return_value = "Texto financeiro real da página 1."
+
+    mock_page_2 = MagicMock()
+    mock_page_2.extract_text.return_value = "   \n  " # Página vazia/em branco
+
+    mock_pdf = MagicMock()
+    mock_pdf.pages = [mock_page_1, mock_page_2]
+    mock_pdf_reader.return_value = mock_pdf
+
+    # Act
+    with patch("builtins.open", MagicMock()):
+        resultado = ingestao.extrair_todas_paginas(Path("fake.pdf"))
+
+    # Assert: Só deve ter sobrado a página 1
+    assert len(resultado) == 1
+    assert resultado[0]["numero_pagina"] == 1
+    assert "Texto financeiro real" in resultado[0]["texto"]
+
+@patch("core.ingestion.Path.exists")
+@patch("core.ingestion.Path.iterdir")
+@patch.object(DataIngestion, 'extrair_todas_paginas')
+def test_process_reports_com_sucesso(mock_extrair, mock_iterdir, mock_exists, config_mock):
+    # Arrange: Simulamos a leitura dos diretórios do sistema
+    mock_exists.return_value = True
+
+    mock_dir_empresa = MagicMock()
+    mock_dir_empresa.is_dir.return_value = True
+    mock_dir_empresa.name = "WEG"
+
+    mock_arquivo_pdf = MagicMock()
+    mock_arquivo_pdf.name = "relatorio.pdf"
+
+    mock_dir_empresa.glob.return_value = [mock_arquivo_pdf]
+    mock_iterdir.return_value = [mock_dir_empresa]
+
+    # Simulamos o retorno das páginas extraídas
+    mock_extrair.return_value = [{"numero_pagina": 1, "texto": "Teste"}]
+
+    ingestao = DataIngestion(config_mock)
+
+    # Act
+    resultado = ingestao.process_reports()
+
+    # Assert: Validamos a estrutura exata do novo dicionário gerado
+    assert len(resultado) == 1
+    assert resultado[0]["empresa"] == "WEG"
+    assert resultado[0]["documento"] == "relatorio.pdf"
+    assert len(resultado[0]["paginas"]) == 1
