@@ -19,10 +19,20 @@ class ReportWriterAgent:
             "- ANÁLISE QUALITATIVA E DE GOVERNANÇA: Avaliação do discurso da gestão, contingências e eventos legais.\n"
             "- PRINCIPAIS GATILHOS DE RISCO: O que o banco deve monitorar de perto.\n"
             "- CONCLUSÃO & CATEGORIZAÇÃO: O veredito final do CRO.\n\n"
-            "MATRIZ DE CATEGORIZAÇÃO (Adicionar no fim do relatório):\n"
-            "- SCORE DE RISCO FINANCEIRO: (1 a 5, onde 1 é Baixo Risco/Saudável e 5 é Risco Crítico/Insolvência).\n"
-            "- CLASSIFICAÇÃO DE CRÉDITO (RATING): (AAA, BBB, ou C)."
-        )
+            "MATRIZ DE CATEGORIZAÇÃO E REGRAS DE RATING (APLIQUE ESTRITAMENTE):\n"
+            "Você é OBRIGADO a usar todo o espectro de notas (1 a 5). Não tenha medo de classificar extremos.\n\n"
+            
+            "RÉGUA DE SCORE FINANCEIRO:\n"
+            "- SCORE 1 (Rating AAA): Risco quase nulo. Lucro robusto, dívida quase inexistente, caixa transbordando. Nenhuma contingência relevante.\n"
+            "- SCORE 2 (Rating A): Baixo risco. Boa rentabilidade e liquidez, mas com alavancagem normal de mercado ou pequenos processos legais previsíveis.\n"
+            "- SCORE 3 (Rating BBB): Risco Moderado. A empresa paga as contas, mas apresenta queda de margens, aumento de dívida preocupante ou queima de caixa pontual.\n"
+            "- SCORE 4 (Rating BB): Alto Risco. Prejuízo recorrente, liquidez pressionada (passivo encostando no ativo), problemas de governança claros ou eventos judiciais sérios.\n"
+            "- SCORE 5 (Rating C ou D): Risco Crítico / Inadimplência Iminente. Patrimônio líquido negativo, quebra de covenants, recuperação judicial ou falta de caixa crônica para pagar dívidas de curto prazo.\n\n"
+            
+            "Formato final obrigatório:\n"
+            "- SCORE DE RISCO FINANCEIRO: [Apenas o Número]\n"
+            "- CLASSIFICAÇÃO DE CRÉDITO (RATING): [Apenas a Sigla]\n"
+            "- JUSTIFICATIVA DO SCORE: [Em 2 linhas, explique qual critério da régua acima foi ativado]")
 
     def generate_executive_summary(self, analyses: List[Dict]) -> str:
         """Pega todas as análises individuais e gera um relatório único."""
