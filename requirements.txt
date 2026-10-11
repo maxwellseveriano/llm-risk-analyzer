@@ -1,0 +1,7 @@
+pyyaml
+pypdf
+openai
+ollama
+tqdm
+pytest
+python-dotenv
