@@ -149,6 +149,21 @@ Os pareceres gerados serão salvos na pasta:
 saidas/
 ```
 
+## Histórico de execuções
+
+Cada execução do pipeline é registrada no SQLite com identificador próprio,
+status (`em_andamento`, `concluida` ou `falhou`), etapa solicitada, provedor e
+modelo de LLM, além dos horários de início e término.
+
+As análises e os pareceres ficam vinculados à execução que os gerou. Cada
+parecer também mantém a relação exata das análises utilizadas, permitindo
+reexecutar o mesmo documento sem sobrescrever resultados anteriores e auditar
+como um parecer foi produzido.
+
+Registros criados antes dessa alteração são preservados e vinculados
+automaticamente a uma execução marcada como `legado` na primeira inicialização
+do banco após a atualização.
+
 ---
 
 # 🧪 Testes

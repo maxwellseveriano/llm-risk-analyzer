@@ -5,3 +5,4 @@ ollama
 tqdm
 pytest
 python-dotenv
+sqlalchemy

@@ -1,4 +1,5 @@
 import argparse
+import datetime
 from pathlib import Path
 from tqdm import tqdm
 
@@ -10,9 +11,15 @@ from agents.report_writer import ReportWriterAgent
 
 # Importando a estrutura do nosso banco SQLite
 from database.models import get_engine, init_db, get_session
-from database.models import Empresa, Documento, AnaliseAgente1, ParecerFinal
+from database.models import (
+    AnaliseAgente1,
+    Documento,
+    Empresa,
+    Execucao,
+    ParecerFinal,
+)
 
-def run_step_1(config, llm_client, session):
+def run_step_1(config, llm_client, session, execucao):
     """MÓDULO 1: Extração e Resumo (Gravando no SQLite)"""
     print("\n" + "="*40)
     print("🚀 INICIANDO STEP 1: EXTRAÇÃO E RESUMO")
@@ -45,13 +52,6 @@ def run_step_1(config, llm_client, session):
             session.add(doc_db)
             session.commit()
             
-        # 3. VERIFICAÇÃO INTELIGENTE: Já resumimos esse PDF antes?
-        analise_existente = session.query(AnaliseAgente1).filter_by(id_documento=doc_db.id_documento).first()
-        if analise_existente:
-            print(f"⏩ Pulando {empresa_nome} - {doc_nome} (Já analisado no banco).")
-            continue
-            
-        # Se não existe no banco, chama a IA
         print(f"Lendo e resumindo: {empresa_nome} - {doc_nome}...")
         analise_completa = analista.process_document(
             company_name=item["empresa"],
@@ -60,14 +60,18 @@ def run_step_1(config, llm_client, session):
         )
         
         # 4. Grava o resumo no banco de dados!
-        nova_analise = AnaliseAgente1(id_documento=doc_db.id_documento, texto_resumo=analise_completa)
+        nova_analise = AnaliseAgente1(
+            id_documento=doc_db.id_documento,
+            id_execucao=execucao.id_execucao,
+            texto_resumo=analise_completa,
+        )
         session.add(nova_analise)
         session.commit()
 
     print("\n✅ STEP 1 CONCLUÍDO! Todos os resumos estão salvos no SQLite.")
 
 
-def run_step_2(config, llm_client, session):
+def run_step_2(config, llm_client, session, execucao):
     """MÓDULO 2: Julgamento (Lendo do SQLite)"""
     print("\n" + "="*40)
     print("⚖️ INICIANDO STEP 2: PARECER DO CRO")
@@ -83,7 +87,17 @@ def run_step_2(config, llm_client, session):
 
     for empresa in empresas:
         # Busca no banco TODOS os resumos atrelados aos documentos dessa empresa (O superpoder do SQL!)
-        resumos_db = session.query(AnaliseAgente1).join(Documento).filter(Documento.id_empresa == empresa.id_empresa).all()
+        resumos_db = (
+            session.query(AnaliseAgente1)
+            .join(Documento)
+            .filter(Documento.id_empresa == empresa.id_empresa)
+            .order_by(AnaliseAgente1.data_processamento.desc())
+            .all()
+        )
+        resumos_por_documento = {}
+        for resumo in resumos_db:
+            resumos_por_documento.setdefault(resumo.id_documento, resumo)
+        resumos_db = list(resumos_por_documento.values())
         
         if not resumos_db:
             continue
@@ -103,7 +117,12 @@ def run_step_2(config, llm_client, session):
         parecer_texto = redator.generate_executive_summary(analises_da_empresa)
         
         # Salva o Relatório no Banco de Dados
-        novo_parecer = ParecerFinal(id_empresa=empresa.id_empresa, texto_parecer=parecer_texto)
+        novo_parecer = ParecerFinal(
+            id_empresa=empresa.id_empresa,
+            id_execucao=execucao.id_execucao,
+            texto_parecer=parecer_texto,
+            analises=resumos_db,
+        )
         session.add(novo_parecer)
         session.commit()
         
@@ -129,13 +148,31 @@ def main():
     engine = get_engine(config)
     init_db(engine) # Cria o risk_analysis.db na hora se não existir
     session = get_session(engine)
+    execucao = Execucao(
+        etapa_solicitada=args.step,
+        provedor_llm=config.get("llm", {}).get("active_provider"),
+        modelo_llm=config.get("llm", {})
+        .get(config.get("llm", {}).get("active_provider", "ollama"), {})
+        .get("model_name"),
+    )
+    session.add(execucao)
+    session.commit()
 
     try:
         if args.step in ["1", "all"]:
-            run_step_1(config, llm_client, session)
+            run_step_1(config, llm_client, session, execucao)
             
         if args.step in ["2", "all"]:
-            run_step_2(config, llm_client, session)
+            run_step_2(config, llm_client, session, execucao)
+        execucao.status = "concluida"
+        execucao.data_fim = datetime.datetime.utcnow()
+        session.commit()
+    except Exception as error:
+        execucao.status = "falhou"
+        execucao.mensagem_erro = str(error)
+        execucao.data_fim = datetime.datetime.utcnow()
+        session.commit()
+        raise
     finally:
         session.close() # Sempre fecha a conexão no final!
 
