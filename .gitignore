@@ -1,5 +1,6 @@
 __pycache__/
 *.pyc
+.env
 relatorios/
 relatorios1/
 saidas/

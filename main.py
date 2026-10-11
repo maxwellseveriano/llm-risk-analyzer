@@ -1,20 +1,19 @@
 import argparse
-import json
-import yaml
 from pathlib import Path
 from tqdm import tqdm
 
+from core.config import carregar_config
 from core.ingestion import DataIngestion
 from core.llm_factory import LLMFactory
 from agents.risk_analyzer import RiskAnalyzerAgent
 from agents.report_writer import ReportWriterAgent
 
-def carregar_config():
-    with open("config/config.yml", "r", encoding="utf-8") as f:
-        return yaml.safe_load(f)
+# Importando a estrutura do nosso banco SQLite
+from database.models import get_engine, init_db, get_session
+from database.models import Empresa, Documento, AnaliseAgente1, ParecerFinal
 
-def run_step_1(config, llm_client):
-    """MÓDULO 1 e 3: Ingestão e Agente 1 (Resumo)"""
+def run_step_1(config, llm_client, session):
+    """MÓDULO 1: Extração e Resumo (Gravando no SQLite)"""
     print("\n" + "="*40)
     print("🚀 INICIANDO STEP 1: EXTRAÇÃO E RESUMO")
     print("="*40)
@@ -23,124 +22,122 @@ def run_step_1(config, llm_client):
     dados_brutos = ingestao.process_reports()
     
     if not dados_brutos:
-        print("❌ Nenhum dado PDF encontrado para analisar.")
+        print("❌ Nenhum dado PDF encontrado.")
         return
-        
-    print(f" ✓ {len(dados_brutos)} documentos carregados para leitura.\n")
-
-    # MODIFICAÇÃO: Lendo o caminho diretamente do config.yml
-    cache_dir = Path(config.get("system", {}).get("intermediates_dir", "saidas/intermediarios/"))
-    cache_dir.mkdir(parents=True, exist_ok=True)
 
     analista = RiskAnalyzerAgent(llm_client)
-    barra_agente_1 = tqdm(dados_brutos, unit="doc", bar_format="{l_bar}{bar}| {n_fmt}/{total_fmt} [{elapsed}<{remaining}]")
     
-    for item in barra_agente_1:
-        empresa = item["empresa"].upper()
+    for item in dados_brutos:
+        empresa_nome = item["empresa"].upper()
         doc_nome = item["documento"]
-        total_pags = len(item["paginas"])
         
-        barra_agente_1.set_description(f"Lendo: {empresa[:10]} ({total_pags} págs)")
-        
+        # 1. Busca ou Cadastra a Empresa no Banco
+        empresa_db = session.query(Empresa).filter_by(nome=empresa_nome).first()
+        if not empresa_db:
+            empresa_db = Empresa(nome=empresa_nome)
+            session.add(empresa_db)
+            session.commit() # Confirma para gerar o ID
+            
+        # 2. Busca ou Cadastra o Documento no Banco
+        doc_db = session.query(Documento).filter_by(nome_arquivo=doc_nome, id_empresa=empresa_db.id_empresa).first()
+        if not doc_db:
+            doc_db = Documento(nome_arquivo=doc_nome, id_empresa=empresa_db.id_empresa)
+            session.add(doc_db)
+            session.commit()
+            
+        # 3. VERIFICAÇÃO INTELIGENTE: Já resumimos esse PDF antes?
+        analise_existente = session.query(AnaliseAgente1).filter_by(id_documento=doc_db.id_documento).first()
+        if analise_existente:
+            print(f"⏩ Pulando {empresa_nome} - {doc_nome} (Já analisado no banco).")
+            continue
+            
+        # Se não existe no banco, chama a IA
+        print(f"Lendo e resumindo: {empresa_nome} - {doc_nome}...")
         analise_completa = analista.process_document(
             company_name=item["empresa"],
             document_name=item["documento"],
             pages=item["paginas"]
         )
         
-        nome_arquivo = f"{empresa.lower()}_{doc_nome}.json"
-        caminho_cache = cache_dir / nome_arquivo
-        
-        dados_salvos = {
-            "empresa": item["empresa"],
-            "documento": doc_nome,
-            "analise_risco": analise_completa
-        }
-        
-        with open(caminho_cache, "w", encoding="utf-8") as f:
-            json.dump(dados_salvos, f, ensure_ascii=False, indent=4)
+        # 4. Grava o resumo no banco de dados!
+        nova_analise = AnaliseAgente1(id_documento=doc_db.id_documento, texto_resumo=analise_completa)
+        session.add(nova_analise)
+        session.commit()
 
-    print(f"\n✅ STEP 1 CONCLUÍDO! Resumos salvos em '{cache_dir}'.")
+    print("\n✅ STEP 1 CONCLUÍDO! Todos os resumos estão salvos no SQLite.")
 
 
-def run_step_2(config, llm_client):
-    """MÓDULO 4: Agente 2 (Julgamento e Parecer Final)"""
+def run_step_2(config, llm_client, session):
+    """MÓDULO 2: Julgamento (Lendo do SQLite)"""
     print("\n" + "="*40)
     print("⚖️ INICIANDO STEP 2: PARECER DO CRO")
     print("="*40)
 
-    # MODIFICAÇÃO: Lendo o caminho do cache diretamente do config.yml
-    cache_dir = Path(config.get("system", {}).get("intermediates_dir", "saidas/intermediarios/"))
-    if not cache_dir.exists() or not list(cache_dir.glob("*.json")):
-        print(f"❌ Nenhum resumo intermediário encontrado em '{cache_dir}'. Rode o STEP 1 primeiro.")
+    # Busca todas as empresas cadastradas
+    empresas = session.query(Empresa).all()
+    if not empresas:
+        print("❌ Nenhuma empresa encontrada no banco.")
         return
 
-    analises_por_empresa = {}
-    arquivos_lidos = 0
-    
-    for arquivo in cache_dir.glob("*.json"):
-        with open(arquivo, "r", encoding="utf-8") as f:
-            dado = json.load(f)
-            empresa = dado["empresa"]
-            
-            if empresa not in analises_por_empresa:
-                analises_por_empresa[empresa] = []
-            analises_por_empresa[empresa].append(dado)
-            arquivos_lidos += 1
-            
-    print(f" ✓ {arquivos_lidos} resumos intermediários carregados do disco.\n")
-
-    # MODIFICAÇÃO: Lendo o caminho de saída final diretamente do config.yml
-    output_dir = Path(config.get("system", {}).get("final_reports_dir", "saidas/pareceres_finais/"))
-    output_dir.mkdir(parents=True, exist_ok=True)
-
     redator = ReportWriterAgent(llm_client)
-    empresas_unicas = list(analises_por_empresa.items())
-    barra_agente_2 = tqdm(empresas_unicas, unit="empresa", bar_format="{l_bar}{bar}| {n_fmt}/{total_fmt} [{elapsed}<{remaining}]")
 
-    for empresa, analises_da_empresa in barra_agente_2:
-        barra_agente_2.set_description(f"Julgando: {empresa.upper()[:15]}")
+    for empresa in empresas:
+        # Busca no banco TODOS os resumos atrelados aos documentos dessa empresa (O superpoder do SQL!)
+        resumos_db = session.query(AnaliseAgente1).join(Documento).filter(Documento.id_empresa == empresa.id_empresa).all()
         
-        parecer_final = redator.generate_executive_summary(analises_da_empresa)
-        
-        nome_arquivo = f"rating_{empresa.lower().replace(' ', '_')}.log"
-        caminho_arquivo = output_dir / nome_arquivo
-        
-        with open(caminho_arquivo, "w", encoding="utf-8") as f:
-            f.write(f"=== RELATÓRIO DE RISCO DE CRÉDITO: {empresa.upper()} ===\n")
-            f.write("="*60 + "\n\n")
+        if not resumos_db:
+            continue
             
-            f.write("--- PARTE 1: INSUMOS EXTRAÍDOS (AGENTE 1) ---\n")
-            for item in analises_da_empresa:
-                f.write(f"\n📄 Documento Base: {item['documento']}\n")
-                f.write(f"{item['analise_risco']}\n")
-                f.write("-" * 40 + "\n")
-                
-            f.write("\n\n--- PARTE 2: PARECER EXECUTIVO (AGENTE 2) ---\n\n")
-            f.write(parecer_final)
-            f.write("\n\n" + "="*60 + "\n")
+        print(f"Julgando: {empresa.nome}...")
+        
+        # Reconstrói a lista no formato que o seu Agente 2 espera
+        analises_da_empresa = []
+        for r in resumos_db:
+            analises_da_empresa.append({
+                "empresa": empresa.nome,
+                "documento": r.documento.nome_arquivo,
+                "analise_risco": r.texto_resumo
+            })
+            
+        # O Agente 2 gera o texto final
+        parecer_texto = redator.generate_executive_summary(analises_da_empresa)
+        
+        # Salva o Relatório no Banco de Dados
+        novo_parecer = ParecerFinal(id_empresa=empresa.id_empresa, texto_parecer=parecer_texto)
+        session.add(novo_parecer)
+        session.commit()
+        
+        # BÔNUS: Continua exportando o arquivo .log para você ler facilmente na pasta
+        output_dir = Path(config.get("system", {}).get("final_reports_dir", "saidas/pareceres_finais/"))
+        output_dir.mkdir(parents=True, exist_ok=True)
+        caminho_arquivo = output_dir / f"rating_{empresa.nome.lower().replace(' ', '_')}.log"
+        with open(caminho_arquivo, "w", encoding="utf-8") as f:
+            f.write(f"=== RELATÓRIO DO BANCO DE DADOS: {empresa.nome} ===\n\n{parecer_texto}")
 
-    print(f"\n✅ STEP 2 CONCLUÍDO! Pareceres finais salvos em '{output_dir}'.")
+    print("\n✅ STEP 2 CONCLUÍDO! Relatórios salvos no banco e na pasta.")
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Pipeline de Risco de Crédito Multiagente")
-    parser.add_argument(
-        "--step", 
-        choices=["1", "2", "all"], 
-        default="all", 
-        help="Executa uma etapa específica: '1' (Resumo), '2' (Parecer) ou 'all' (Tudo)"
-    )
+    parser = argparse.ArgumentParser(description="Pipeline com SQLite")
+    parser.add_argument("--step", choices=["1", "2", "all"], default="all")
     args = parser.parse_args()
 
     config = carregar_config()
     llm_client = LLMFactory.get_client(config)
+    
+    # 🔌 LIGA O BANCO DE DADOS AQUI (Injeta nas funções)
+    engine = get_engine(config)
+    init_db(engine) # Cria o risk_analysis.db na hora se não existir
+    session = get_session(engine)
 
-    if args.step in ["1", "all"]:
-        run_step_1(config, llm_client)
-        
-    if args.step in ["2", "all"]:
-        run_step_2(config, llm_client)
+    try:
+        if args.step in ["1", "all"]:
+            run_step_1(config, llm_client, session)
+            
+        if args.step in ["2", "all"]:
+            run_step_2(config, llm_client, session)
+    finally:
+        session.close() # Sempre fecha a conexão no final!
 
 if __name__ == "__main__":
     main()

@@ -1,10 +1,12 @@
 system:
   environment: "development"
   output_dir: "saidas/"
+  intermediates_dir: "saidas/resumos/"
+  final_reports_dir: "saidas/pareceres_finais/"
   log_path: "logs/pipeline.log"
 
 llm:
-  active_provider: "ollama" # É esta chave que controla o fluxo! Opções: 'ollama' ou 'api'
+  active_provider: "api" # É esta chave que controla o fluxo! Opções: 'ollama' ou 'api'
   
   ollama:
     model_name: "llama3"
@@ -13,15 +15,11 @@ llm:
     
   api:
     model_name: "gpt-4o-mini"
-    api_key: "SUA_CHAVE_AQUI"
+    api_key: "${OPENAI_API_KEY}"
     temperature: 0.1
 
 data:
   reports_dir: "relatorios"
-  target_keywords:
-    - "EBITDA"
-    - "lucro líquido"
-    - "endividamento"
-    - "passivo circulante"
-    - "alavancagem"
-    - "recuperação judicial"
+
+database:
+  url: "sqlite:///risk_analysis.db"
