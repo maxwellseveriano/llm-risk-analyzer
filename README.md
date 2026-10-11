@@ -160,6 +160,13 @@ parecer também mantém a relação exata das análises utilizadas, permitindo
 reexecutar o mesmo documento sem sobrescrever resultados anteriores e auditar
 como um parecer foi produzido.
 
+As próximas execuções leem os PDFs da pasta configurada em
+`data.reports_dir` (atualmente `relatorios/`). O STEP 2 usa somente as
+análises produzidas pelo STEP 1 correspondente à execução atual; quando
+executado isoladamente, usa a última execução concluída que produziu análises.
+Assim, relatórios antigos continuam disponíveis no histórico, mas não são
+misturados automaticamente com os relatórios atuais.
+
 Registros criados antes dessa alteração são preservados e vinculados
 automaticamente a uma execução marcada como `legado` na primeira inicialização
 do banco após a atualização.

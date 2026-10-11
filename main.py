@@ -71,7 +71,7 @@ def run_step_1(config, llm_client, session, execucao):
     print("\n✅ STEP 1 CONCLUÍDO! Todos os resumos estão salvos no SQLite.")
 
 
-def run_step_2(config, llm_client, session, execucao):
+def run_step_2(config, llm_client, session, execucao, id_execucao_analises):
     """MÓDULO 2: Julgamento (Lendo do SQLite)"""
     print("\n" + "="*40)
     print("⚖️ INICIANDO STEP 2: PARECER DO CRO")
@@ -90,7 +90,10 @@ def run_step_2(config, llm_client, session, execucao):
         resumos_db = (
             session.query(AnaliseAgente1)
             .join(Documento)
-            .filter(Documento.id_empresa == empresa.id_empresa)
+            .filter(
+                Documento.id_empresa == empresa.id_empresa,
+                AnaliseAgente1.id_execucao == id_execucao_analises,
+            )
             .order_by(AnaliseAgente1.data_processamento.desc())
             .all()
         )
@@ -163,7 +166,22 @@ def main():
             run_step_1(config, llm_client, session, execucao)
             
         if args.step in ["2", "all"]:
-            run_step_2(config, llm_client, session, execucao)
+            id_execucao_analises = execucao.id_execucao
+            if args.step == "2":
+                ultima_execucao_step_1 = (
+                    session.query(Execucao)
+                    .join(AnaliseAgente1)
+                    .filter(Execucao.etapa_solicitada.in_(["1", "all"]))
+                    .order_by(Execucao.data_inicio.desc())
+                    .first()
+                )
+                if not ultima_execucao_step_1:
+                    raise RuntimeError(
+                        "Nenhuma análise do STEP 1 encontrada no banco."
+                    )
+                id_execucao_analises = ultima_execucao_step_1.id_execucao
+
+            run_step_2(config, llm_client, session, execucao, id_execucao_analises)
         execucao.status = "concluida"
         execucao.data_fim = datetime.datetime.utcnow()
         session.commit()
