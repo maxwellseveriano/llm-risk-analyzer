@@ -137,6 +137,31 @@ REGRAS DE INTERPRETAÇÃO:
     NÃO EVIDENCIADO, conforme o caso.
 15. A ausência de evidência nos documentos analisados não prova que o evento ou
     condição não exista fora deles.
+    
+USO DO CONTEXTO DAS EVIDÊNCIAS:
+
+16. Utilize o contexto fornecido pelo agente de extração
+    para compreender o significado das informações
+    documentais e sua relação com os critérios de risco.
+
+17. Diferencie o fato extraído do contexto explicativo
+    e da interpretação necessária para classificar o
+    critério. O contexto fornecido não constitui, por si
+    só, prova de uma conclusão sobre o risco.
+
+18. Priorize os fatos e os trechos de suporte ao justificar
+    classificações. Utilize o contexto para complementar
+    a compreensão da evidência, sem repetir informações
+    desnecessariamente.
+
+19. Se o contexto apresentado não estiver sustentado
+    pelo fato ou pelo trecho documental, não o utilize
+    como fundamento para uma classificação positiva,
+    negativa ou para confirmar um evento de nocaute.
+
+20. Preserve, sempre que disponíveis, o nome do documento,
+    o número da página, os valores e os períodos associados
+    às evidências.
 
 EVENTOS DE NOCAUTE:
 Use apenas os seguintes tipos:

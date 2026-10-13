@@ -27,7 +27,7 @@ CRITÉRIOS DE EXTRAÇÃO
 1.1 Liquidez corrente
 - Ativos e passivos circulantes.
 - Índice de liquidez corrente.
-- Informações sobre capacidade de pagamento de curto prazo.
+- Capacidade de pagamento de curto prazo.
 
 1.2 Endividamento e alavancagem
 - Dívida bruta e líquida.
@@ -56,7 +56,7 @@ CRITÉRIOS DE EXTRAÇÃO
 - Giro de ativos.
 - Custos e despesas operacionais.
 - Indicadores de produtividade ou eficiência.
-- Evolução da eficiência operacional, quando documentada.
+- Evolução da eficiência operacional documentada.
 
 2. CONTEXTUAIS
 
@@ -75,24 +75,21 @@ CRITÉRIOS DE EXTRAÇÃO
 2.3 Transparência e qualidade das informações
 - Ressalvas ou limitações de auditoria.
 - Inconsistências e limitações de divulgação.
-- Informações relevantes ausentes, quando identificáveis
-  a partir do documento.
+- Informações relevantes ausentes, quando identificáveis.
 - Mudanças contábeis e explicações relacionadas.
 
 2.4 Eventos extraordinários
 - Processos judiciais e contingências.
 - Reestruturações e recuperação judicial.
 - Descumprimento de covenants.
-- Eventos subsequentes e outros acontecimentos
-  extraordinários com possível impacto financeiro.
+- Eventos subsequentes com possível impacto financeiro.
 
 2.5 Condições macroeconômicas
 - Taxas de juros, inflação e câmbio.
 - Condições de crédito.
-- Alterações econômicas ou setoriais mencionadas
-  no documento.
-- Relações entre essas condições e a empresa,
-  somente quando explicitamente apresentadas.
+- Alterações econômicas ou setoriais mencionadas.
+- Relações com a empresa somente quando explicitamente
+  apresentadas no documento.
 
 REGRAS DE EXTRAÇÃO
 
@@ -108,21 +105,55 @@ REGRAS DE EXTRAÇÃO
   sem considerar seu significado e contexto.
 - Não force o preenchimento de categorias sem evidências.
 - Quando uma informação relevante for ambígua, indique
-  a ambiguidade.
-- Quando houver comparação temporal, preserve os períodos
-  comparados.
+  a ambiguidade de forma breve.
+- Quando houver comparação temporal, preserve os períodos.
 - Quando possível, inclua uma citação curta do documento
   que sustente a informação extraída.
+
+CONTEXTO DAS EVIDÊNCIAS
+
+Para cada evidência extraída, inclua um breve contexto
+que ajude a compreender seu significado no documento.
+
+- O contexto serve para explicar o motivo da evidência, 
+  principalmente quando não for óbvio a partir do dado ou fato.
+- Utilize, preferencialmente, entre 5 e 20 palavras
+  para o contexto.
+- Priorize explicações diretamente relacionadas ao dado,
+  ao evento ou à situação descrita.
+- Não repita o valor ou o fato com outras palavras.
+- Não produza análises extensas, conclusões gerais
+  ou recomendações.
+- Não infira causas, consequências ou tendências que
+  não sejam sustentadas pelo documento.
+- Se o documento já explicar claramente a relevância
+  da informação, sintetize essa explicação.
+- Se não houver base suficiente para contextualizar,
+  informe apenas o fato e não invente uma explicação.
 
 FORMATO DA RESPOSTA
 
 Organize a resposta por categoria, utilizando tópicos.
 
-Para cada evidência, informe, quando disponível:
-- Informação identificada.
-- Valor, unidade e período.
-- Contexto ou explicação apresentada no documento.
-- Trecho textual de suporte.
+Para cada evidência, apresente, quando disponível:
+- Informação: fato ou dado extraído do documento.
+- Contexto: explicação breve do significado ou da relevância.
+- Suporte: trecho curto do documento que sustenta a evidência.
+
+Preserve valores, unidades e períodos na informação extraída.
+Evite repetir os mesmos dados no contexto e no trecho de suporte.
+
+Exemplo de formato:
+
+Liquidez corrente:
+- Informação: Índice de 0,85 no exercício de 2025.
+- Contexto: O indicador compara os ativos circulantes
+  com as obrigações de curto prazo.
+- Suporte: "Ativos circulantes inferiores aos passivos
+  circulantes."
+
+O exemplo é apenas ilustrativo. Não utilize seus valores
+ou seu conteúdo como evidências reais.
 
 Se a página contiver informações relevantes, mas não houver
 evidências para todas as categorias, apresente somente
