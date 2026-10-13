@@ -230,6 +230,9 @@ class ReportWriterAgent:
     def __init__(self, llm_client: Any, min_criterios_avaliaveis: int = 4):
         self.llm_client = llm_client
         self.min_criterios_avaliaveis = min_criterios_avaliaveis
+        # Preenchidos a cada chamada para registro em banco/log.
+        self.last_call: Optional[Dict[str, Any]] = None
+        self.last_result: Optional[Dict[str, Any]] = None
 
     def generate_executive_summary(
         self, analyses: Sequence[Dict[str, Any]]
@@ -237,6 +240,8 @@ class ReportWriterAgent:
         """
         Gera um parecer consolidado por empresa em uma única chamada ao LLM.
         """
+        self.last_call = None
+        self.last_result = None
         if not analyses:
             return "Nenhuma evidência disponível para gerar parecer."
 
@@ -295,11 +300,25 @@ class ReportWriterAgent:
                 continue
 
             prompt = self._build_prompt(empresa, documento, texto_analise)
+            raw_response = None
+            self.last_call = {
+                "system_prompt": SYSTEM_PROMPT,
+                "prompt": prompt,
+                "resposta_bruta": None,
+                "chars_prompt": len(SYSTEM_PROMPT) + len(prompt),
+                "erro": None,
+            }
 
             try:
                 raw_response = self.llm_client.predict(
                     prompt=prompt,
                     system_prompt=SYSTEM_PROMPT,
+                )
+                # Guarda a resposta bruta ANTES do parse/validação.
+                self.last_call["resposta_bruta"] = (
+                    raw_response
+                    if isinstance(raw_response, str)
+                    else json.dumps(raw_response, ensure_ascii=False)
                 )
                 payload = self._parse_json_response(raw_response)
                 validated = self._validate_payload(payload)
@@ -319,6 +338,7 @@ class ReportWriterAgent:
                     }
                 )
             except Exception as exc:
+                self.last_call["erro"] = f"{type(exc).__name__}: {exc}"
                 results.append(
                     self._inconclusive_result(
                         empresa,
@@ -327,6 +347,7 @@ class ReportWriterAgent:
                     )
                 )
 
+        self.last_result = results[0] if results else None
         return results[0]["analise_risco"] if results else (
             f"EMPRESA: {empresa}\nCLASSIFICAÇÃO: INCONCLUSIVA"
         )

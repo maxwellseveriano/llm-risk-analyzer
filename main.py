@@ -1,5 +1,6 @@
 import argparse
 import datetime
+import json
 from pathlib import Path
 from tqdm import tqdm
 
@@ -13,9 +14,12 @@ from agents.report_writer import ReportWriterAgent
 from database.models import get_engine, init_db, get_session
 from database.models import (
     AnaliseAgente1,
+    ChamadaAgente2,
     Documento,
     Empresa,
+    EvidenciaAgente1,
     Execucao,
+    PaginaAgente1,
     ParecerFinal,
 )
 
@@ -53,19 +57,53 @@ def run_step_1(config, llm_client, session, execucao):
             session.commit()
             
         print(f"Lendo e resumindo: {empresa_nome} - {doc_nome}...")
-        analise_completa = analista.process_document(
+        resultado = analista.analyze_document(
             company_name=item["empresa"],
             document_name=item["documento"],
-            pages=item["paginas"]
+            pages=item["paginas"],
+            codigo_prefixo=f"D{doc_db.id_documento}-",
         )
-        
+
         # 4. Grava o resumo no banco de dados!
         nova_analise = AnaliseAgente1(
             id_documento=doc_db.id_documento,
             id_execucao=execucao.id_execucao,
-            texto_resumo=analise_completa,
+            texto_resumo=resultado["texto_resumo"],
         )
         session.add(nova_analise)
+        session.flush()  # gera id_analise
+
+        # 5. Log por página (inclui VAZIO) e evidências estruturadas
+        for pag in resultado["paginas"]:
+            pagina_db = PaginaAgente1(
+                id_analise=nova_analise.id_analise,
+                id_documento=doc_db.id_documento,
+                id_execucao=execucao.id_execucao,
+                numero_pagina=pag["numero_pagina"],
+                texto_pagina=pag["texto_pagina"],
+                resposta_bruta=pag["resposta_bruta"],
+                vazio=pag["vazio"],
+                erro_parse=pag["erro_parse"],
+                itens_descartados=pag["itens_descartados"],
+            )
+            session.add(pagina_db)
+            session.flush()
+            for ev in pag["evidencias"]:
+                session.add(
+                    EvidenciaAgente1(
+                        codigo=ev["codigo"],
+                        id_pagina=pagina_db.id_pagina,
+                        id_analise=nova_analise.id_analise,
+                        id_documento=doc_db.id_documento,
+                        numero_pagina=ev["numero_pagina"],
+                        criterio=ev["criterio"],
+                        informacao=ev["informacao"],
+                        periodo=ev["periodo"],
+                        contexto=ev["contexto"],
+                        suporte=ev["suporte"],
+                        suporte_verificado=1 if ev["suporte_verificado"] else 0,
+                    )
+                )
         session.commit()
 
     print("\n✅ STEP 1 CONCLUÍDO! Todos os resumos estão salvos no SQLite.")
@@ -118,15 +156,50 @@ def run_step_2(config, llm_client, session, execucao, id_execucao_analises):
             
         # O Agente 2 gera o texto final
         parecer_texto = redator.generate_executive_summary(analises_da_empresa)
-        
+
+        resultado = redator.last_result or {}
+        estruturado = resultado.get("resultado_estruturado")
+        if resultado.get("erro"):
+            status_validacao = "erro"
+        elif estruturado is None:
+            status_validacao = None
+        elif estruturado.get("pontuacao") is None:
+            status_validacao = "inconclusivo"
+        else:
+            status_validacao = "ok"
+
         # Salva o Relatório no Banco de Dados
         novo_parecer = ParecerFinal(
             id_empresa=empresa.id_empresa,
             id_execucao=execucao.id_execucao,
             texto_parecer=parecer_texto,
             analises=resumos_db,
+            pontuacao=estruturado.get("pontuacao") if estruturado else None,
+            resultado_json=(
+                json.dumps(estruturado, ensure_ascii=False, default=str)
+                if estruturado
+                else None
+            ),
+            status_validacao=status_validacao,
         )
         session.add(novo_parecer)
+        session.flush()  # gera id_parecer
+
+        # Input e output brutos do agente 2
+        chamada = redator.last_call
+        if chamada:
+            session.add(
+                ChamadaAgente2(
+                    id_parecer=novo_parecer.id_parecer,
+                    id_empresa=empresa.id_empresa,
+                    id_execucao=execucao.id_execucao,
+                    system_prompt=chamada["system_prompt"],
+                    prompt=chamada["prompt"],
+                    resposta_bruta=chamada["resposta_bruta"],
+                    chars_prompt=chamada["chars_prompt"],
+                    erro=chamada["erro"],
+                )
+            )
         session.commit()
         
         # BÔNUS: Continua exportando o arquivo .log para você ler facilmente na pasta

@@ -2,6 +2,7 @@
 import time
 from typing import List, Dict
 
+from agents.evidence import interpretar_pagina, renderizar_evidencias
 from core.llm_factory import BaseLLMClient
 
 
@@ -133,39 +134,129 @@ que ajude a compreender seu significado no documento.
 
 FORMATO DA RESPOSTA
 
-Organize a resposta por categoria, utilizando tópicos.
+Responda SOMENTE com um objeto JSON válido, sem Markdown e sem
+texto antes ou depois, neste formato:
 
-Para cada evidência, apresente, quando disponível:
-- Informação: fato ou dado extraído do documento.
-- Contexto: explicação breve do significado ou da relevância.
-- Suporte: trecho curto do documento que sustenta a evidência.
+{
+  "evidencias": [
+    {
+      "criterio": "nome exato de um dos 11 critérios acima",
+      "informacao": "fato ou dado extraído, com valores, unidades e períodos",
+      "periodo": "período a que o dado se refere (ex.: 3T22) ou null",
+      "contexto": "explicação breve do significado ou da relevância",
+      "suporte": "trecho curto e LITERAL da página que sustenta a evidência"
+    }
+  ]
+}
 
-Preserve valores, unidades e períodos na informação extraída.
-Evite repetir os mesmos dados no contexto e no trecho de suporte.
+Regras do formato:
+- "criterio" deve ser exatamente um destes nomes: Liquidez corrente,
+  Endividamento e alavancagem, Rentabilidade, Disponibilidade de caixa,
+  Estrutura e composição da dívida, Eficiência operacional,
+  Perspectiva financeira futura, Governança corporativa,
+  Transparência e qualidade das informações, Eventos extraordinários,
+  Condições macroeconômicas.
+- "suporte" deve ser copiado do texto da página, sem alterações.
+- Inclua APENAS evidências presentes na página. NÃO crie itens para
+  declarar ausência de informação (por exemplo, "Não há dados sobre...").
+- NÃO inclua número de página nem nome de documento; o sistema os
+  associa automaticamente.
+- Se a página não contiver nenhuma informação relacionada aos critérios
+  definidos, responda exatamente: {"evidencias": []}
 
-Exemplo de formato:
-
-Liquidez corrente:
-- Informação: Índice de 0,85 no exercício de 2025.
-- Contexto: O indicador compara os ativos circulantes
-  com as obrigações de curto prazo.
-- Suporte: "Ativos circulantes inferiores aos passivos
-  circulantes."
-
-O exemplo é apenas ilustrativo. Não utilize seus valores
+O exemplo abaixo é apenas ilustrativo. Não utilize seus valores
 ou seu conteúdo como evidências reais.
 
-Se a página contiver informações relevantes, mas não houver
-evidências para todas as categorias, apresente somente
-as categorias preenchidas.
-
-Se a página não contiver nenhuma informação relacionada
-aos critérios definidos, responda exatamente:
-VAZIO
+{"evidencias": [{"criterio": "Liquidez corrente", "informacao": "Índice de 0,85 no exercício de 2025.", "periodo": "2025", "contexto": "Compara ativos circulantes com obrigações de curto prazo.", "suporte": "Ativos circulantes inferiores aos passivos circulantes."}]}
 
 Não inclua introduções, conclusões gerais ou pareceres
 de risco.
 """
+
+    def _chamar_pagina(self, company_name: str, document_name: str, pagina: Dict):
+        prompt_usuario = (
+            f"Empresa: {company_name}\n"
+            f"Documento: {document_name}\n"
+            f"Página: {pagina['numero_pagina']}\n\n"
+            "Extraia as evidências desta página conforme "
+            "os critérios e as regras definidos no prompt "
+            "de sistema.\n\n"
+            f"Texto da página:\n"
+            f'"""\n{pagina["texto"]}\n"""'
+        )
+        return self.llm_client.predict(
+            prompt=prompt_usuario,
+            system_prompt=self.system_prompt,
+        )
+
+    def analyze_document(
+        self,
+        company_name: str,
+        document_name: str,
+        pages: List[Dict],
+        codigo_prefixo: str = "",
+        max_tentativas: int = 2,
+    ) -> Dict:
+        """Extrai evidências estruturadas de cada página.
+
+        Retorna um dicionário com:
+          - "paginas": uma entrada por página enviada ao LLM (inclusive as
+            vazias), com resposta bruta, flag `vazio`, erro de parse,
+            itens descartados e `evidencias` (com documento/página/código
+            injetados pelo código, não pelo modelo);
+          - "texto_resumo": evidências reais renderizadas para o agente 2.
+        """
+        resultado_paginas = []
+        todas = []
+        contador = 0
+
+        for pagina in pages:
+            numero = pagina["numero_pagina"]
+            bruta = ""
+            evidencias, descartados, erro = [], 0, None
+
+            for tentativa in range(max_tentativas):
+                try:
+                    bruta = self._chamar_pagina(company_name, document_name, pagina)
+                except Exception as exc:  # falha de API não aborta o documento
+                    bruta = ""
+                    erro = f"{type(exc).__name__}: {exc}"
+                    time.sleep(0.5)
+                    continue
+                evidencias, descartados, erro = interpretar_pagina(
+                    bruta, pagina["texto"]
+                )
+                if erro is None:
+                    break
+
+            for ev in evidencias:
+                contador += 1
+                ev["numero_pagina"] = numero
+                ev["documento"] = document_name
+                ev["codigo"] = f"{codigo_prefixo}E{contador:04d}"
+            todas.extend(evidencias)
+
+            resultado_paginas.append(
+                {
+                    "numero_pagina": numero,
+                    "texto_pagina": pagina["texto"],
+                    "resposta_bruta": bruta,
+                    "vazio": 1 if (erro is None and not evidencias) else 0,
+                    "erro_parse": erro,
+                    "itens_descartados": descartados,
+                    "evidencias": evidencias,
+                }
+            )
+            time.sleep(0.5)
+
+        if todas:
+            texto = renderizar_evidencias(todas)
+        else:
+            texto = (
+                "Nenhuma evidência financeira ou contextual "
+                "relevante foi extraída deste documento."
+            )
+        return {"paginas": resultado_paginas, "texto_resumo": texto}
 
     def process_document(
         self,
@@ -173,47 +264,7 @@ de risco.
         document_name: str,
         pages: List[Dict],
     ) -> str:
-        """Extrai evidências relevantes de cada página."""
-
-        evidencias = []
-
-        for pagina in pages:
-            prompt_usuario = (
-                f"Empresa: {company_name}\n"
-                f"Documento: {document_name}\n"
-                f"Página: {pagina['numero_pagina']}\n\n"
-                "Extraia as evidências desta página conforme "
-                "os critérios e as regras definidos no prompt "
-                "de sistema.\n\n"
-                f"Texto da página:\n"
-                f'"""\n{pagina["texto"]}\n"""'
-            )
-
-            resposta = self.llm_client.predict(
-                prompt=prompt_usuario,
-                system_prompt=self.system_prompt,
-            )
-
-            texto_resposta = resposta.strip()
-
-            # A resposta vazia só deve ser descartada quando
-            # corresponder exatamente ao marcador esperado.
-            if texto_resposta.upper() == "VAZIO":
-                time.sleep(0.5)
-                continue
-
-            evidencias.append(
-                f"--- Página {pagina['numero_pagina']} ---\n"
-                f"{texto_resposta}"
-            )
-
-            # Pausa para reduzir a frequência das requisições.
-            time.sleep(0.5)
-
-        if not evidencias:
-            return (
-                "Nenhuma evidência financeira ou contextual "
-                "relevante foi extraída deste documento."
-            )
-
-        return "\n\n".join(evidencias)
+        """Compatibilidade: devolve só o texto renderizado."""
+        return self.analyze_document(company_name, document_name, pages)[
+            "texto_resumo"
+        ]
