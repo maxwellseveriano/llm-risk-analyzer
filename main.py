@@ -9,6 +9,11 @@ from core.ingestion import DataIngestion
 from core.llm_factory import LLMFactory
 from agents.risk_analyzer import RiskAnalyzerAgent
 from agents.report_writer import ReportWriterAgent
+from agents.consolidation import (
+    chave_periodo,
+    consolidar,
+    renderizar as renderizar_consolidado,
+)
 
 # Importando a estrutura do nosso banco SQLite
 from database.models import get_engine, init_db, get_session
@@ -109,6 +114,75 @@ def run_step_1(config, llm_client, session, execucao):
     print("\n✅ STEP 1 CONCLUÍDO! Todos os resumos estão salvos no SQLite.")
 
 
+def montar_entrada_agente2(session, empresa_nome, resumos_db):
+    """Monta a lista de análises que o Agente 2 recebe.
+
+    - Análises com evidências estruturadas (páginas registradas) são
+      consolidadas em UM item único, ordenado por critério e período.
+    - Análises antigas (sem registro de páginas) entram como texto bruto.
+    """
+    evidencias, documentos, legados = [], [], []
+    bruto = 0
+    for r in resumos_db:
+        nome_doc = r.documento.nome_arquivo
+        tem_paginas = (
+            session.query(PaginaAgente1.id_pagina)
+            .filter(PaginaAgente1.id_analise == r.id_analise)
+            .first()
+            is not None
+        )
+        if not tem_paginas:
+            legados.append(
+                {
+                    "empresa": empresa_nome,
+                    "documento": nome_doc,
+                    "analise_risco": r.texto_resumo,
+                }
+            )
+            continue
+        documentos.append(nome_doc)
+        for ev in (
+            session.query(EvidenciaAgente1)
+            .filter(EvidenciaAgente1.id_analise == r.id_analise)
+            .order_by(EvidenciaAgente1.numero_pagina, EvidenciaAgente1.id_evidencia)
+            .all()
+        ):
+            bruto += 1
+            evidencias.append(
+                {
+                    "codigo": ev.codigo,
+                    "documento": nome_doc,
+                    "numero_pagina": ev.numero_pagina,
+                    "criterio": ev.criterio,
+                    "informacao": ev.informacao,
+                    "periodo": ev.periodo,
+                    "contexto": ev.contexto,
+                    "suporte": ev.suporte,
+                    "suporte_verificado": bool(ev.suporte_verificado),
+                }
+            )
+
+    entrada = []
+    if documentos:
+        itens = consolidar(evidencias)
+        print(
+            f"   Consolidação {empresa_nome}: {bruto} evidências -> "
+            f"{len(itens)} distintas ({bruto - len(itens)} duplicatas fundidas)"
+        )
+        docs_ordenados = sorted(set(documentos), key=lambda d: (chave_periodo(d), d))
+        entrada.append(
+            {
+                "empresa": empresa_nome,
+                "documento": ", ".join(docs_ordenados),
+                "analise_risco": renderizar_consolidado(itens, docs_ordenados)
+                if itens
+                else "Nenhuma evidência financeira ou contextual relevante "
+                "foi extraída destes documentos.",
+            }
+        )
+    return entrada + legados
+
+
 def run_step_2(config, llm_client, session, execucao, id_execucao_analises):
     """MÓDULO 2: Julgamento (Lendo do SQLite)"""
     print("\n" + "="*40)
@@ -145,14 +219,12 @@ def run_step_2(config, llm_client, session, execucao, id_execucao_analises):
             
         print(f"Julgando: {empresa.nome}...")
         
-        # Reconstrói a lista no formato que o seu Agente 2 espera
-        analises_da_empresa = []
-        for r in resumos_db:
-            analises_da_empresa.append({
-                "empresa": empresa.nome,
-                "documento": r.documento.nome_arquivo,
-                "analise_risco": r.texto_resumo
-            })
+        # Consolida evidências estruturadas (agrupa por critério/período,
+        # remove duplicatas e preserva todas as fontes) e monta a entrada
+        # do Agente 2. Análises antigas seguem pelo texto bruto.
+        analises_da_empresa = montar_entrada_agente2(
+            session, empresa.nome, resumos_db
+        )
             
         # O Agente 2 gera o texto final
         parecer_texto = redator.generate_executive_summary(analises_da_empresa)
