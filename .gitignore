@@ -2,6 +2,7 @@ __pycache__/
 *.pyc
 .env
 risk_analysis.db
+risk_analysis_backup.db
 relatorios/
 relatorios1/
 saidas/
