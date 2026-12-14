@@ -55,17 +55,6 @@ NIVEIS_RISCO = {
     5: "Crítico",
 }
 
-# Eventos candidatos a nocaute. A presença na lista não autoriza inferência:
-# o evento precisa ser explicitamente sustentado por evidência documental.
-EVENTOS_NOCAUTE_PERMITIDOS = {
-    "recuperacao_judicial_ou_falencia",
-    "incerteza_material_sobre_continuidade",
-    "descumprimento_confirmado_de_covenant",
-    "inadimplencia_ou_incapacidade_de_pagamento",
-    "patrimonio_liquido_negativo",
-    "fraude_contabil_material_confirmada",
-}
-
 SYSTEM_PROMPT = r"""
 Você é o ReportWriterAgent de um sistema experimental de análise de risco
 financeiro corporativo. Você recebe evidências extraídas de documentos por
@@ -157,27 +146,11 @@ USO DO CONTEXTO DAS EVIDÊNCIAS:
 19. Se o contexto apresentado não estiver sustentado
     pelo fato ou pelo trecho documental, não o utilize
     como fundamento para uma classificação positiva,
-    negativa ou para confirmar um evento de nocaute.
+    negativa.
 
 20. Preserve, sempre que disponíveis, o nome do documento,
     o número da página, os valores e os períodos associados
     às evidências.
-
-EVENTOS DE NOCAUTE:
-Use apenas os seguintes tipos:
-- recuperacao_judicial_ou_falencia
-- incerteza_material_sobre_continuidade
-- descumprimento_confirmado_de_covenant
-- inadimplencia_ou_incapacidade_de_pagamento
-- patrimonio_liquido_negativo
-- fraude_contabil_material_confirmada
-
-Marque "confirmado": true somente quando os documentos fornecidos sustentarem
-explicitamente a ocorrência do evento. Não converta suspeitas, possibilidades,
-investigações inconclusivas, indicadores desfavoráveis ou riscos potenciais em
-eventos confirmados. Forneça evidência e documento de origem. Se a página não
-estiver disponível, use null; nunca invente a página. O código fará validações
-estruturais, mas isso não substitui a verificação da evidência.
 
 SAÍDA:
 Responda SOMENTE com um objeto JSON válido, sem Markdown e sem texto antes ou
@@ -190,20 +163,6 @@ depois, com esta estrutura:
       "fato_observado": "fato explicitamente presente; ou explicação da ausência",
       "interpretacao": "interpretação prudente e limitada às evidências",
       "justificativa": "razão da classificação",
-      "evidencias": [
-        {
-          "descricao": "evidência específica",
-          "documento": "nome do documento ou null",
-          "pagina": 1
-        }
-      ]
-    }
-  ],
-  "eventos_nocaute": [
-    {
-      "tipo": "um dos tipos permitidos",
-      "confirmado": false,
-      "justificativa": "por que o evento está ou não confirmado",
       "evidencias": [
         {
           "descricao": "evidência específica",
@@ -461,7 +420,6 @@ material documental a ser analisado. Não preencha lacunas com suposições.
                 }
             )
 
-        eventos = self._validate_nocaute_events(payload.get("eventos_nocaute", []))
         limitacoes = payload.get("limitacoes", [])
         if not isinstance(limitacoes, list):
             limitacoes = [str(limitacoes)]
@@ -479,57 +437,8 @@ material documental a ser analisado. Não preencha lacunas com suposições.
 
         return {
             "criterios": criterios,
-            "eventos_nocaute": eventos,
             "limitacoes": limitacoes,
         }
-
-    def _validate_nocaute_events(self, raw_events: Any) -> List[Dict[str, Any]]:
-        if not isinstance(raw_events, list):
-            return []
-
-        validated: List[Dict[str, Any]] = []
-        for event in raw_events:
-            if not isinstance(event, dict):
-                continue
-
-            event_type = str(event.get("tipo", "")).strip()
-            if event_type not in EVENTOS_NOCAUTE_PERMITIDOS:
-                continue
-
-            evidencias = self._normalize_evidence_list(event.get("evidencias", []))
-            justification = self._clean_text(event.get("justificativa"))
-            requested_confirmed = event.get("confirmado") is True
-
-            # Validação estrutural conservadora. Isso NÃO confirma a verdade
-            # factual; apenas impede nocaute sem tipo permitido e evidência mínima.
-            has_traceable_evidence = any(
-                evidence.get("descricao") and evidence.get("documento")
-                for evidence in evidencias
-            )
-            confirmed = bool(
-                requested_confirmed
-                and has_traceable_evidence
-                and justification
-            )
-
-            if requested_confirmed and not confirmed:
-                justification = (
-                    (justification + " ") if justification else ""
-                ) + (
-                    "O modelo solicitou confirmação, mas a saída não contém "
-                    "evidência estruturalmente rastreável suficiente; nocaute não aplicado."
-                )
-
-            validated.append(
-                {
-                    "tipo": event_type,
-                    "confirmado": confirmed,
-                    "justificativa": justification,
-                    "evidencias": evidencias,
-                }
-            )
-
-        return validated
 
     @classmethod
     def _normalize_evidence_list(cls, raw: Any) -> List[Dict[str, Any]]:
@@ -583,15 +492,7 @@ material documental a ser analisado. Não preencha lacunas com suposições.
             else None
         )
 
-        eventos_confirmados = [
-            event for event in result["eventos_nocaute"]
-            if event["confirmado"]
-        ]
-
-        if eventos_confirmados:
-            score = 5
-            motivo = "Nocaute aplicado a partir de evento confirmado estruturalmente."
-        elif n_avaliaveis < self.min_criterios_avaliaveis:
+        if n_avaliaveis < self.min_criterios_avaliaveis:
             score = None
             motivo = (
                 f"Resultado inconclusivo: somente {n_avaliaveis} critérios "
@@ -620,7 +521,6 @@ material documental a ser analisado. Não preencha lacunas com suposições.
         result["criterios_nao_evidenciados"] = len(criterios) - n_avaliaveis
         result["criterios_negativos"] = n_negativos
         result["proporcao_negativa"] = proporcao
-        result["eventos_nocaute_confirmados"] = eventos_confirmados
         result["motivo_pontuacao"] = motivo
         result["aviso_metodologico"] = (
             "Escala experimental do TCC; não representa rating oficial nem "
@@ -644,7 +544,6 @@ material documental a ser analisado. Não preencha lacunas com suposições.
             f"**Critérios avaliáveis:** {result['criterios_avaliaveis']}/11",
             f"**Critérios negativos:** {result['criterios_negativos']}",
             f"**Proporção negativa:** {percent}",
-            f"**Eventos de nocaute confirmados:** {len(result['eventos_nocaute_confirmados'])}",
             "",
             "## Resumo executivo",
         ]
@@ -718,19 +617,6 @@ material documental a ser analisado. Não preencha lacunas com suposições.
                     lines.append(f"- {evidence['descricao']} ({reference})")
             else:
                 lines.append("**Evidências:** Nenhuma evidência rastreável listada.")
-
-        lines.extend(["", "## Eventos de nocaute"])
-        if not result["eventos_nocaute"]:
-            lines.append("Nenhum evento de nocaute foi retornado pelo modelo.")
-        else:
-            for event in result["eventos_nocaute"]:
-                status = "CONFIRMADO" if event["confirmado"] else "NÃO CONFIRMADO"
-                lines.append(f"- **{event['tipo']} — {status}:** {event['justificativa']}")
-                for evidence in event["evidencias"]:
-                    reference = evidence.get("documento") or "documento não identificado"
-                    if evidence.get("pagina") is not None:
-                        reference += f", p. {evidence['pagina']}"
-                    lines.append(f"  - {evidence['descricao']} ({reference})")
 
         lines.extend(["", "## Limitações"])
         if result["limitacoes"]:

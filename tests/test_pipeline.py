@@ -30,7 +30,7 @@ class FakeLLM:
                      "justificativa": "x", "evidencias": []}
                     for c in CRITERIOS
                 ],
-                "eventos_nocaute": [], "limitacoes": [],
+                "limitacoes": [],
             })
         if "Página: 1" in prompt:
             return json.dumps({"evidencias": [{
